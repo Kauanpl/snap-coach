@@ -35,7 +35,10 @@ button{font:inherit;color:inherit;cursor:pointer;border:0;background:none;paddin
 .mid{flex:1;display:grid;place-items:center;position:relative}
 .stage{position:relative;overflow:hidden;border-radius:18px;background:#0c0c0e}
 .stage video,.stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
-.stage video{opacity:.01}
+.stage video{transform-origin:0 0;will-change:transform,filter}
+#tint{position:absolute;inset:0;pointer-events:none;mix-blend-mode:soft-light;opacity:0}
+#vig{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 42%,#000 120%);opacity:0}
+.review #tint,.review #vig{display:none}
 #rv{display:none;object-fit:contain;background:#000}
 .review #rv{display:block}
 .review .ov{display:none}
@@ -100,7 +103,7 @@ button{font:inherit;color:inherit;cursor:pointer;border:0;background:none;paddin
   <div class="mid" id="mid">
     <div class="stage" id="stage">
       <video id="vid" playsinline muted autoplay></video>
-      <canvas id="cv"></canvas>
+      <div id="tint"></div><div id="vig"></div>
       <canvas id="rv"></canvas>
       <div class="grid ov"></div>
       <div class="ov">
@@ -163,7 +166,7 @@ const F={
 const CHIPS=['auto','none','lift','soft','pop','gold','clean','nat','moody','bw'];
 const MAXZ=2.2;
 const S={mode:'idle',sel:'auto',autoKey:'nat',votes:{},sub:null,tp:[.5,.5],zt:1,crop:{x:0,y:0,w:1,h:1},want:{x:0,y:0,w:1,h:1},autoZoom:true,okSince:0,badSince:0,capKey:'nat',blob:null};
-const vid=$('#vid'),cv=$('#cv'),rv=$('#rv'),stage=$('#stage'),app=$('#app');
+const vid=$('#vid'),rv=$('#rv'),stage=$('#stage'),app=$('#app');
 const raw=document.createElement('canvas');
 
 function toast(t){const e=$('#toast');e.textContent=t;e.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove('on'),2000)}
@@ -203,7 +206,7 @@ function makeR(canvas,keep){
     gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
   }};
 }
-let R1=null,R2=null;
+let R2=null;
 
 /* ---------- analysis ---------- */
 function blur(src,w,h,r){
@@ -328,19 +331,19 @@ function fit(){
   const mid=$('#mid').getBoundingClientRect(),vw=vid.videoWidth||3,vh=vid.videoHeight||4;
   const aw=mid.width-16,ah=mid.height-8;let w=aw,h=w*vh/vw;if(h>ah){h=ah;w=h*vw/vh}
   stage.style.width=Math.round(w)+'px';stage.style.height=Math.round(h)+'px';
-  const ps=Math.min(1,1440/Math.max(vw,vh));const pw=Math.round(vw*ps),ph=Math.round(vh*ps);
-  if(cv.width!==pw||cv.height!==ph){cv.width=pw;cv.height=ph}
 }
 addEventListener('resize',fit);
-let lastW=0;
+let lastW=0,lastZ='',lastK='';
+const CSSF={none:['none',null,0],lift:['brightness(1.28) contrast(.96) saturate(1.1)','rgba(255,190,120,.35)',.12],soft:['brightness(1.02) contrast(.9) saturate(1.06)','rgba(255,180,110,.4)',.05],pop:['contrast(1.2) saturate(1.3)',null,.12],gold:['contrast(1.08) saturate(1.15)','rgba(255,160,50,.45)',.15],clean:['contrast(1.08) saturate(1.05)','rgba(90,150,255,.4)',.05],nat:['contrast(1.08) saturate(1.15)',null,.08],moody:['brightness(.9) contrast(1.25) saturate(.75)','rgba(60,90,140,.45)',.3],bw:['grayscale(1) contrast(1.25)',null,.15]};
 function loop(){
   requestAnimationFrame(loop);
   if(!vid.videoWidth||S.mode==='review')return;
   if(vid.videoWidth!==lastW){lastW=vid.videoWidth;fit()}
   const c=S.crop,w=S.want,k=.14;
   c.x+=(w.x-c.x)*k;c.y+=(w.y-c.y)*k;c.w+=(w.w-c.w)*k;c.h+=(w.h-c.h)*k;
-  $('#zb').textContent=(1/c.w).toFixed(1)+'×';
-  R1.draw(vid,c,key());
+  const z=(1/c.w).toFixed(1)+'×';if(z!==lastZ){lastZ=z;$('#zb').textContent=z}
+  vid.style.transform=`scale(${1/c.w},${1/c.h}) translate(${-c.x*100}%,${-c.y*100}%)`;
+  const k2=key();if(k2!==lastK){lastK=k2;const f=CSSF[k2]||CSSF.none;vid.style.filter=f[0];$('#tint').style.background=f[1]||'transparent';$('#tint').style.opacity=f[1]?1:0;$('#vig').style.opacity=f[2]*1.4}
 }
 
 /* ---------- capture / review / save ---------- */
@@ -387,8 +390,8 @@ function chips(){
 async function start(){
   $('#err').hidden=true;
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){showErr('This browser can’t open the camera. Open the app in Safari.');return}
-  R1=makeR(cv,false);R2=makeR(rv,true);
-  if(!R1||!R2){showErr('Your browser doesn’t support WebGL, which this app needs.');return}
+  R2=makeR(rv,true);
+  if(!R2){showErr('Your browser doesn’t support WebGL, which this app needs.');return}
   try{
     const st=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1440}}});
     vid.srcObject=st;await vid.play();
@@ -396,7 +399,7 @@ async function start(){
   $('#start').style.display='none';
   await new Promise(r=>{const c=()=>vid.videoWidth?r():setTimeout(c,50);c()});
   fit();chips();say('Tap Find shot to get aimed');
-  requestAnimationFrame(loop);setInterval(tick,140);
+  requestAnimationFrame(loop);setInterval(tick,180);
 }
 function showErr(t){const e=$('#err');e.textContent=t;e.hidden=false}
 
